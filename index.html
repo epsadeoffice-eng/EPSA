@@ -2171,7 +2171,7 @@ return {setSat:function(v){satLook=!!v},proj:projPt,init:initMap,resize:resizeMa
 var offline=false;
 /* ---------- Weltkarte (live) ---------- */
 var DEG=Math.PI/180;
-var map=null, LG={}, on={cam:true,fl:true,tr:true}, sel=null, STAT={}, last={fl:0,tr:0,cam:0}, busy={fl:false,tr:false,cam:false};
+var map=null, LG={}, on={cam:true,fl:true,tr:true,ev:true,pc:true}, sel=null, STAT={}, last={fl:0,tr:0,cam:0,ev:0,pc:0}, busy={fl:false,tr:false,cam:false,ev:false,pc:false};
 var DATA={fl:[],tr:[],win:[]}, loopT=0, moveT=0, panelLive={}, flMode='', base={};
 var WKEY='epsa.windykey';
 var CAMS=[
@@ -2209,7 +2209,7 @@ function errText(e){
 function nowT(){return new Date().toLocaleTimeString('de-DE')}
 function setStatus(k,txt,kind){
   STAT[k]={t:txt,k:kind||''}; var s=$('#status'); s.textContent='';
-  [['fl','Flüge'],['tr','Nahverkehr'],['cam','Kameras']].forEach(function(n){if(STAT[n[0]])s.appendChild(el('span','pill '+STAT[n[0]].k,n[1]+': '+STAT[n[0]].t))});
+  [['fl','Flüge'],['tr','Nahverkehr'],['cam','Kameras'],['pc','Straßenkameras'],['ev','Ereignisse']].forEach(function(n){if(STAT[n[0]])s.appendChild(el('span','pill '+STAT[n[0]].k,n[1]+': '+STAT[n[0]].t))});
 }
 function gcPts(a,b,n){
   var p1=a[1]*DEG,l1=a[0]*DEG,p2=b[1]*DEG,l2=b[0]*DEG;
@@ -2244,7 +2244,7 @@ function initMap(){
   });
   base.dark.addTo(map);
   LG.cover=L.layerGroup().addTo(map); LG.route=L.layerGroup().addTo(map);
-  LG.line=L.layerGroup().addTo(map); LG.cam=L.layerGroup().addTo(map); LG.tr=L.layerGroup().addTo(map); LG.fl=L.layerGroup().addTo(map); LG.notes=L.layerGroup().addTo(map); LG.mis=L.layerGroup().addTo(map);
+  LG.line=L.layerGroup().addTo(map); LG.cam=L.layerGroup().addTo(map); LG.tr=L.layerGroup().addTo(map); LG.fl=L.layerGroup().addTo(map); LG.notes=L.layerGroup().addTo(map); LG.mis=L.layerGroup().addTo(map); LG.ev=L.layerGroup().addTo(map); LG.pc=L.layerGroup().addTo(map);
 
   FX.project=function(lat,lon){var q=map.latLngToContainerPoint([lat,lon]);return [q.x,q.y]};
   var cont=map.getContainer(), sd=null;
@@ -2255,7 +2255,7 @@ function initMap(){
     e.stopPropagation(); e.preventDefault(); var ll=map.mouseEventToLatLng(e); fxAdd(ll.lat,ll.lng);
   },true);
   var lay=$('#layers');
-  [['cam','Kameras'],['fl','Flugzeuge'],['tr','Nahverkehr']].forEach(function(n){
+  [['cam','Kameras'],['fl','Flugzeuge'],['tr','Nahverkehr'],['pc','Straßenkameras'],['ev','Ereignisse']].forEach(function(n){
     var b=el('button','chip',n[1]); b.type='button'; b.dataset.layer=n[0]; b.setAttribute('aria-pressed','true'); lay.appendChild(b);
     b.addEventListener('click',function(){
       on[n[0]]=!on[n[0]]; b.setAttribute('aria-pressed',on[n[0]]);
@@ -2298,6 +2298,8 @@ function refresh(force){
   if(on.fl&&(mode!==flMode||(force&&z>=5)||now-last.fl>(z>=5?6000:60000)))updFlights();
   if(on.tr&&(force||now-last.tr>6000))updTransit();
   if(on.cam&&(force||now-last.cam>120000))updCams();
+  if(on.ev&&(force||now-last.ev>300000))updEvents();
+  if(on.pc)updPC();
 }
 function deselect(){sel=null;LG.route.clearLayers();renderFlights(DATA.fl);renderPanel()}
 
@@ -2515,6 +2517,98 @@ function renderTransit(list,restyle){
   dropPool(POOL.tr,keep,LG.tr);
 }
 
+/* ----- Öffentliche Straßenkameras (offene Datenquellen) ----- */
+function httpsUrl(u){u=String(u||'');return /^https?:\/\//.test(u)?u.replace(/^http:/,'https:'):''}
+var PCS=[
+ {id:'fi',name:'Finnland',src:'Digitraffic',box:[59.5,19,70.3,32],ttl:864e5,page:'https://liikennetilanne.fintraffic.fi/',
+  load:function(){return jget('https://tie.digitraffic.fi/api/weathercam/v1/stations',null,25000).then(function(d){
+    var o=[]; (d.features||[]).forEach(function(f){var p=f.properties||{},c=f.geometry&&f.geometry.coordinates; if(!c||!num(c[1])||!num(c[0]))return;
+      var pr=(p.presets||[]).filter(function(x){return x&&x.id&&x.inCollection!==false})[0]; if(!pr||p.collectionStatus==='REMOVED_PERMANENTLY')return;
+      o.push({t:String(p.name||p.id||'Kamera'),lat:c[1],lon:c[0],img:'https://weathercam.digitraffic.fi/'+pr.id+'.jpg',fresh:true})}); return o})}},
+ {id:'sg',name:'Singapur',src:'data.gov.sg',box:[1.1,103.5,1.6,104.2],ttl:120000,page:'https://www.onemotoring.com.sg/content/onemotoring/en/on_the_roads/traffic_cameras.html',
+  load:function(){return jget('https://api.data.gov.sg/v1/transport/traffic-images',null,20000).then(function(d){
+    var cams=(d.items&&d.items[0]&&d.items[0].cameras)||[], o=[]; cams.forEach(function(c){var l=c.location||{}; if(!num(l.latitude)||!num(l.longitude)||!httpsUrl(c.image))return;
+      o.push({t:'Singapur · Kamera '+c.camera_id,lat:l.latitude,lon:l.longitude,img:httpsUrl(c.image)})}); return o})}},
+ {id:'uk',name:'London',src:'Transport for London (JamCams)',box:[51.2,-0.7,51.75,0.4],ttl:864e5,page:'https://tfl.gov.uk/traffic/status/',
+  load:function(){return jget('https://api.tfl.gov.uk/Place/Type/JamCam',null,30000).then(function(d){
+    var o=[]; (Array.isArray(d)?d:[]).forEach(function(p){if(!num(p.lat)||!num(p.lon))return; var pr={}; (p.additionalProperties||[]).forEach(function(a){pr[a.key]=a.value});
+      var im=httpsUrl(pr.imageUrl); if(!im||pr.available==='false')return; o.push({t:String(p.commonName||'JamCam'),lat:p.lat,lon:p.lon,img:im,fresh:true})}); return o})}},
+ {id:'ca',name:'Kalifornien',src:'Caltrans',box:[32.3,-124.7,42.1,-114],ttl:864e5,page:'https://cwwp2.dot.ca.gov/',
+  load:function(){var ps=[]; for(var n=1;n<=12;n++)(function(n){ps.push(jget('https://cwwp2.dot.ca.gov/data/d'+n+'/cctv/cctvStatusD'+('0'+n).slice(-2)+'.json',null,25000).then(function(d){
+      var o=[]; (d.data||[]).forEach(function(x){var c=x.cctv||x, l=c.location||{}, la=parseFloat(l.latitude), lo=parseFloat(l.longitude), st=c.imageData&&c.imageData.static, im=httpsUrl(st&&st.currentImageURL);
+        if(!isFinite(la)||!isFinite(lo)||!im||c.inService==='false')return; o.push({t:String(l.locationName||l.nearbyPlace||'Kamera')+(l.route?' · '+l.route:''),lat:la,lon:lo,img:im,fresh:true})}); return o}).catch(function(){return null}))})(n);
+    return Promise.all(ps).then(function(r){var ok=r.filter(function(x){return x}); if(!ok.length)throw new TypeError('keine Antwort'); return [].concat.apply([],ok)})}}
+];
+var PCK='', PCmsg={};
+function pcPopup(c,s){
+  var d=el('div',null); d.style.width='280px'; d.appendChild(el('b',null,c.t)); d.appendChild(el('div',null,s.name+' · '+s.src));
+  var im=document.createElement('img'); im.style.cssText='width:100%;margin-top:6px;display:block;background:#000;min-height:60px'; im.alt='Livebild von '+c.t; im.loading='lazy';
+  im.onerror=function(){var m=el('div',null,'Bild gerade nicht verfügbar.');im.replaceWith(m)}; im.src=c.img+(c.fresh?(c.img.indexOf('?')<0?'?':'&')+'t='+Date.now():''); d.appendChild(im);
+  if(s.page){var a=document.createElement('a');a.href=s.page;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Quelle öffnen';a.style.display='block';a.style.marginTop='6px';d.appendChild(a)}
+  return d;
+}
+function renderPC(){
+  LG.pc.clearLayers(); if(map.getZoom()<6)return; var b=map.getBounds(), n=0;
+  PCS.forEach(function(s){ if(!s.list)return;
+    for(var i=0;i<s.list.length&&n<600;i++){var c=s.list[i]; if(!b.contains([c.lat,c.lon]))continue; n++;
+      var m=L.circleMarker([c.lat,c.lon],{radius:zs(5,8,6,14),color:'#fff',weight:1.2,fillColor:'#3ddc97',fillOpacity:.9,bubblingMouseEvents:false});
+      m.bindTooltip(c.t,{direction:'top'}); (function(c,s){m.on('click',function(){L.popup({maxWidth:300}).setLatLng([c.lat,c.lon]).setContent(pcPopup(c,s)).openOn(map)})})(c,s); m.addTo(LG.pc)}
+  });
+  return n;
+}
+function pcStatus(n){
+  var z=map.getZoom(); if(z<6){setStatus('pc','Straßenkameras ab Zoomstufe 6 (Finnland, London, Singapur, Kalifornien)','warn');return}
+  var parts=[], bad=false; PCS.forEach(function(s){ if(s.err){bad=true;parts.push(s.name+': '+s.err)} else if(s.list&&s.visible)parts.push(s.name+' '+s.list.length)});
+  if(!parts.length){setStatus('pc','In diesem Ausschnitt gibt es keine offene Kameraquelle. Springe nach London, Helsinki, Singapur oder Kalifornien.','warn');return}
+  setStatus('pc',(n||0)+' sichtbar · '+parts.join(' · '),bad?'warn':'ok');
+}
+function updPC(){
+  if(!map||!LG.pc)return; var z=map.getZoom(), b=map.getBounds(), now=Date.now(), need=[];
+  PCS.forEach(function(s){ s.visible=b.intersects(L.latLngBounds([s.box[0],s.box[1]],[s.box[2],s.box[3]]));
+    if(z>=6&&s.visible&&!s.busy&&(!s.list||now-s.at>s.ttl)&&!(s.err&&now-s.at<60000))need.push(s)});
+  need.forEach(function(s){ s.busy=true;
+    s.load().then(function(l){s.list=l;s.err='';s.at=Date.now()}).catch(function(e){s.err=errText(e);s.at=Date.now()}).then(function(){s.busy=false;PCK='';updPC()});
+  });
+  var key=[z,b.getSouth().toFixed(2),b.getWest().toFixed(2),b.getNorth().toFixed(2),b.getEast().toFixed(2),PCS.map(function(s){return (s.list?s.list.length:'-')+(s.err?'e':'')}).join(',')].join('|');
+  if(key===PCK)return; PCK=key; var n=renderPC(); pcStatus(n);
+}
+
+/* ----- Ereignisse: Erdbeben (USGS) und Naturereignisse (NASA EONET) ----- */
+var EVC={earthquakes:['Erdbeben','#ffb020'],wildfires:['Waldbrand','#ff4d5e'],severeStorms:['Sturm','#9a8cff'],volcanoes:['Vulkan','#ff7a3c'],floods:['Überschwemmung','#3cc8ff'],landslides:['Erdrutsch','#c49a6c'],drought:['Dürre','#d9c27a'],dustHaze:['Staub und Dunst','#c9b99a'],seaLakeIce:['Eis','#bfe9ff'],snow:['Schnee','#e8f6ff'],tempExtremes:['Extremtemperatur','#ff9aa4'],manmade:['Menschengemacht','#8fe6ff']};
+function evMark(e){
+  var c=EVC[e.cat]||[e.cat,'#8fe6ff'], r=e.cat==='earthquakes'?Math.max(4,Math.min(14,Math.round(e.mag*2.2))):6;
+  var m=L.circleMarker([e.lat,e.lon],{radius:r,color:'#fff',weight:1,fillColor:c[1],fillOpacity:.75,bubblingMouseEvents:false});
+  m.bindTooltip(c[0]+' · '+e.title,{direction:'top'});
+  m.on('click',function(){
+    var d=el('div',null); d.appendChild(el('b',null,c[0])); d.appendChild(el('div',null,e.title));
+    if(e.time)d.appendChild(el('div',null,new Date(e.time).toLocaleString('de-DE')));
+    d.appendChild(el('div',null,e.lat.toFixed(2)+', '+e.lon.toFixed(2)));
+    L.popup().setLatLng([e.lat,e.lon]).setContent(d).openOn(map);
+  });
+  return m;
+}
+function updEvents(){
+  if(busy.ev)return; busy.ev=true;
+  var q=jget('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_day.geojson',null,15000).then(function(d){
+    return (d.features||[]).filter(function(f){return f.geometry&&f.geometry.coordinates&&num(f.geometry.coordinates[1])}).map(function(f){
+      var p=f.properties||{}; return {cat:'earthquakes',title:String(p.place||'Erdbeben')+' · M'+(num(p.mag)?p.mag.toFixed(1):'?'),mag:num(p.mag)?p.mag:3,lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0],time:p.time};
+    });
+  }).catch(function(){return null});
+  var n=jget('https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=300',null,20000).then(function(d){
+    var out=[]; (d.events||[]).forEach(function(ev){
+      var cat=ev.categories&&ev.categories[0]&&ev.categories[0].id, g=ev.geometry&&ev.geometry[ev.geometry.length-1];
+      if(!g||g.type!=='Point'||!g.coordinates||!num(g.coordinates[1]))return;
+      out.push({cat:cat||'manmade',title:String(ev.title||'Ereignis'),mag:0,lat:g.coordinates[1],lon:g.coordinates[0],time:g.date});
+    }); return out;
+  }).catch(function(){return null});
+  Promise.all([q,n]).then(function(r){
+    LG.ev.clearLayers(); var all=(r[0]||[]).concat(r[1]||[]);
+    all.forEach(function(e){evMark(e).addTo(LG.ev)});
+    if(!r[0]&&!r[1])setStatus('ev','Quellen nicht erreichbar','bad');
+    else setStatus('ev',all.length+' Ereignisse · USGS, NASA · '+nowT(),(r[0]&&r[1])?'ok':'warn');
+  }).then(function(){busy.ev=false;last.ev=Date.now()});
+}
+
 /* ----- Kameras ----- */
 function camIcon(win){var sz=zs(14,22,3,12), hb=Math.max(38,sz+18);return L.divIcon({className:'cam-w',html:'<div class="cam-i'+(win?' win':'')+'" style="width:'+sz+'px;height:'+sz+'px"></div>',iconSize:[hb,hb],iconAnchor:[hb/2,hb/2]})}
 function renderCams(){
@@ -2604,7 +2698,8 @@ function renderPanel(){
     var ln=el('div','links'); ln.appendChild(link('Schlüssel bei Windy holen','https://api.windy.com/keys')); s.appendChild(ln);
     if(store(WKEY)){var kb=el('button','btn sm ghost','Eigenen Schlüssel entfernen');kb.type='button';kb.addEventListener('click',function(){store(WKEY,'');last.cam=0;updCams();renderPanel()});s.appendChild(kb)}
     s.appendChild(el('div','note','Wichtig: Der Schlüssel muss für die „Webcams API“ von Windy sein. Ein Schlüssel für „Map Forecast“ funktioniert hier nicht. Die Live-Webcams siehst du nur in der Datei EPSA-Dashboard.html, die du auf deinem Gerät öffnest, nicht in der Vorschau in Claude.'));
-    s.appendChild(el('div','note','Quellen: airplanes.live und OpenSky (Flüge), adsbdb (Routen), BVG und Deutsche Bahn über transport.rest (Nahverkehr), Windy Webcams, OpenStreetMap, CARTO, Esri.'));
+    s.appendChild(el('div','note','Quellen: airplanes.live und OpenSky (Flüge), adsbdb (Routen), BVG und Deutsche Bahn über transport.rest (Nahverkehr), USGS und NASA EONET (Ereignisse), Digitraffic, Transport for London, data.gov.sg und Caltrans (Straßenkameras), Windy Webcams, OpenStreetMap, CARTO, Esri.'));
+    var la=el('div','links'); la.appendChild(link('Argos Atlas öffnen (Kameras, Flüge, Schiffe)','https://argosatlas.com/')); s.appendChild(la);
     return;
   }
   if(sel.type==='cam'){
