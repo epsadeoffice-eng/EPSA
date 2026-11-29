@@ -206,6 +206,14 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:80;box
 #toast{position:fixed;left:50%;bottom:max(18px,env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:300;background:var(--panel2);border:1px solid var(--accent);color:var(--ink);padding:10px 16px;font:500 13px/1.4 var(--font-m);max-width:min(560px,calc(100vw - 32px));text-align:center}
 .idsheet{width:min(1040px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line2);padding:18px;display:grid;gap:14px}
 #idCv{width:100%;height:auto;display:block;border:1px solid var(--line2)}
+
+.ptt{width:min(100%,260px);aspect-ratio:1;border-radius:50%;border:3px solid var(--accent);background:var(--accent-bg);color:var(--ink);font:700 15px var(--font-d);letter-spacing:.08em;text-transform:uppercase;cursor:pointer;display:block;margin:0 auto;touch-action:none;user-select:none;-webkit-user-select:none;padding:20px}
+.ptt[aria-pressed="true"]{background:var(--accent);color:#04070c;box-shadow:0 0 40px var(--accent)}
+.ptt:disabled{opacity:.4;cursor:not-allowed}
+.rpeer{display:inline-flex;align-items:center;gap:8px}
+.rdot{width:10px;height:10px;border-radius:50%;background:var(--dim)}
+.rdot.on{background:var(--ok)} .rdot.talk{background:var(--accent);box-shadow:0 0 10px var(--accent)}
+.rname{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .ngrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}
 .ncard{border:1px solid var(--line);background:var(--panel);padding:14px;display:grid;gap:8px;align-content:start;min-width:0}
 .ncard.flash{border-color:var(--warn);box-shadow:0 0 0 1px var(--warn)}
@@ -287,6 +295,7 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:80;box
       <button class="tab" role="tab" id="tab-signals" aria-selected="false" data-view="signals">Signale</button>
       <button class="tab" role="tab" id="tab-notes" aria-selected="false" data-view="notes">Notizen</button>
       <button class="tab" role="tab" id="tab-chat" aria-selected="false" data-view="chat">Chat</button>
+      <button class="tab" role="tab" id="tab-radio" aria-selected="false" data-view="radio">Funk</button>
       <button class="tab" role="tab" id="tab-crypto" aria-selected="false" data-view="crypto">Krypto</button>
       <button class="tab" role="tab" id="tab-profiles" aria-selected="false" data-view="profiles" hidden>Profile</button>
       <button class="tab" role="tab" id="tab-browser" aria-selected="false" data-view="browser">Browser</button>
@@ -411,6 +420,26 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:80;box
           <div class="note">Das Passwort wird in deinem Browser mit dem Zufallsgenerator des Systems erzeugt und nirgends gespeichert.</div>
         </div>
       </div>
+    </section>
+
+    <!-- Funk -->
+    <section id="view-radio" hidden>
+      <div class="bar">
+        <div><div class="lbl">Sprechfunk</div><h2>Funkgerät</h2><div class="count" id="radCount"></div></div>
+      </div>
+      <div class="note" id="radNote" style="margin-bottom:14px;max-width:760px"></div>
+      <div class="ngrid" id="radGrid"></div>
+      <div class="side brk" id="radActive" hidden style="margin-top:18px;max-width:720px">
+        <div class="lbl" id="radTitle">Kanal</div>
+        <div id="radStatus" role="status" style="margin:8px 0">…</div>
+        <div id="radPeers" class="chips" style="margin-bottom:14px"></div>
+        <button class="ptt" id="pttBtn" type="button" aria-pressed="false">Zum Sprechen halten</button>
+        <label style="display:flex;gap:10px;align-items:center;margin-top:12px"><input type="checkbox" id="radOpen"> Freisprechen (Mikrofon bleibt offen)</label>
+        <div class="note" style="margin-top:10px">Tipp: Am Computer funktioniert auch die Leertaste als Sprechtaste. Ein Kopfhörer verhindert Rückkopplung.</div>
+        <div class="err" id="radErr" role="alert"></div>
+        <div class="actions" style="justify-content:flex-start"><button class="btn danger" id="radLeave" type="button">Kanal verlassen</button></div>
+      </div>
+      <div id="radioAudio" hidden></div>
     </section>
 
     <!-- Chat -->
@@ -1060,7 +1089,7 @@ function enter(){
   showView('akten'); window.scrollTo(0,0);
 }
 $('#logout').addEventListener('click',function(){
-  sigStop(); voiceOff(); closeId(); sstore('epsa.auth',null); document.documentElement.removeAttribute('data-alert'); $('#alertBar').hidden=true; stopData(); renderRecs(); renderNotes(); pinNotes(); fxMode(false); $('#app').hidden=true; $('#login').hidden=false; $('#code').value=''; $('#pw').value='';
+  sigStop(); voiceOff(); closeId(); radLeave(true); sstore('epsa.auth',null); document.documentElement.removeAttribute('data-alert'); $('#alertBar').hidden=true; stopData(); renderRecs(); renderNotes(); pinNotes(); fxMode(false); $('#app').hidden=true; $('#login').hidden=false; $('#code').value=''; $('#pw').value='';
   stopLoop(); window.scrollTo(0,0); $('#code').focus();
 });
 function tick(){
@@ -1076,7 +1105,7 @@ function tick(){
 var view='akten';
 function showView(v){
   view=v;
-  ['akten','missions','karte','signals','notes','chat','crypto','profiles','browser'].forEach(function(n){
+  ['akten','missions','karte','signals','notes','chat','radio','crypto','profiles','browser'].forEach(function(n){
     $('#view-'+n).hidden=v!==n; $('#tab-'+n).setAttribute('aria-selected',v===n);
   });
   if(v==='karte'){resizeMap(); startLoop()} else stopLoop();
@@ -1084,6 +1113,7 @@ function showView(v){
   if(v==='chat'){$('#chatOff').hidden=CL.on;$('#chatBox').hidden=!CL.on;if(CL.on){var mb=$('#msgs');mb.scrollTop=mb.scrollHeight;CL.chatFirst=false;$('#chatIn').focus()}}
   if(v==='karte'&&FX.scars.length&&!FX.raf)FX.raf=requestAnimationFrame(fxFrame);
   if(v==='signals')sigStart(); else sigStop();
+  if(v==='radio')radOpenView();
   if(v==='profiles'){
     var pi=$('#profInfo');
     if(!CL.on){pi.hidden=false;pi.textContent=(CL.why||'Lokaler Modus.')+' Profile, die du hier anlegst, gelten nur in diesem Browser.';renderLocalProfiles()}
@@ -1554,7 +1584,7 @@ function buildCover(){
 }
 function toggleCover(){
   coverOn=!coverOn; $('#cover').hidden=!coverOn;
-  if(coverOn){voiceOff();buildCover();savedTitle=document.title;document.title='Budget_2026_Entwurf';stopLoop();sigStop()}
+  if(coverOn){voiceOff();radLeave(false);buildCover();savedTitle=document.title;document.title='Budget_2026_Entwurf';stopLoop();sigStop()}
   else{document.title=savedTitle;showView(view)}
 }
 $('#coverBtn').addEventListener('click',toggleCover);
@@ -1699,6 +1729,166 @@ function voiceCmd(raw){
   }
   toast('Nicht verstanden: „'+raw.trim().slice(0,60)+'“. Sage „Hilfe“.');
 }
+
+
+/* ---------- Funkgerät (Sprechfunk über WebRTC) ---------- */
+var RAD={ch:-1,id:'',pc:{},stream:null,names:null,pres:[],seen:{},handled:{},timer:0,talk:false,busy:false,sigBusy:false,aud:{},lvl:{},ac:null};
+var RICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+var RDEF=['Kanal 1','Kanal 2','Kanal 3','Kanal 4','Kanal 5'];
+function radioMsg(){
+  if(window.claude)return 'Der Funk läuft nur in der Datei EPSA-Dashboard.html auf deiner Webseite, nicht in der Vorschau in Claude.';
+  if(!CL.on)return 'Der Funk braucht den Server-Speicher. Oben auf der Anmeldeseite muss „Server-Speicher aktiv“ stehen.';
+  if(!(window.RTCPeerConnection&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia))return 'Dieser Browser kann kein Mikrofon oder keine Direktverbindung nutzen. Nutze Chrome, Edge oder Safari über https.';
+  return '';
+}
+function radNamesClean(a){var o=[];for(var i=0;i<5;i++)o.push(String((a&&a[i])||RDEF[i]).slice(0,24)||RDEF[i]);return o}
+function radLoadNames(){
+  return CL.db.doc('radiocfg/names').get().then(function(d){var x=d.exists?d.data():null;var n=radNamesClean(x&&x.names);var k=n.join('|');if(!RAD.names||RAD.names.join('|')!==k){RAD.names=n;radRenderGrid()}}).catch(function(){if(!RAD.names){RAD.names=RDEF.slice();radRenderGrid()}});
+}
+function radAlive(){var now=Date.now(),out=[];RAD.pres.forEach(function(p){var sn=RAD.seen[p.id];if(!sn||sn.t!==p.t){sn=RAD.seen[p.id]={t:p.t,at:now}}p.alive=(now-sn.at<20000);if(p.alive)out.push(p)});return out}
+function radRenderGrid(){
+  var g=$('#radGrid'); if(!g)return; var pr=radAlive(); g.textContent='';
+  var names=RAD.names||RDEF, adm=CL.me&&CL.me.admin;
+  for(var i=0;i<5;i++)(function(i){
+    var here=pr.filter(function(p){return p.ch===i}), c=el('div','ncard'); if(RAD.ch===i)c.style.borderColor='var(--accent)';
+    var nm=el('h3',null,names[i]); c.appendChild(nm);
+    c.appendChild(el('div','meta',here.length?(here.length+(here.length===1?' Person im Kanal':' Personen im Kanal')):'Niemand im Kanal'));
+    var row=el('div','acts');
+    var jb=el('button','btn sm '+(RAD.ch===i?'':'primary'),RAD.ch===i?'Du bist hier':'Beitreten'); jb.type='button'; jb.disabled=(RAD.ch===i);
+    jb.addEventListener('click',function(){radJoin(i)}); row.appendChild(jb);
+    if(adm){var rb=el('button','btn sm ghost','Umbenennen'); rb.type='button';
+      rb.addEventListener('click',function(){
+        row.textContent=''; var inp=el('input',null); inp.value=names[i]; inp.maxLength=24; inp.setAttribute('aria-label','Neuer Name'); inp.style.flex='1 1 120px';
+        var sv=el('button','btn sm primary','Speichern'); sv.type='button'; var cn=el('button','btn sm ghost','Abbrechen'); cn.type='button';
+        sv.addEventListener('click',function(){var v=inp.value.trim().slice(0,24); if(!v)return; var n=(RAD.names||RDEF).slice(); n[i]=v; RAD.names=n; CL.db.doc('radiocfg/names').set({names:n}).catch(function(e){$('#radNote').textContent=writeErr(e)}); radRenderGrid(); radUi()});
+        cn.addEventListener('click',radRenderGrid); row.appendChild(inp); row.appendChild(sv); row.appendChild(cn); inp.focus();
+      }); row.appendChild(rb)}
+    c.appendChild(row); g.appendChild(c);
+  })(i);
+  $('#radCount').textContent=pr.length+' Personen auf Funk';
+}
+function radUi(){
+  var act=$('#radActive'); act.hidden=(RAD.ch<0); if(RAD.ch<0)return;
+  var names=RAD.names||RDEF; $('#radTitle').textContent='Aktiver Kanal: '+names[RAD.ch];
+  var peers=radAlive().filter(function(p){return p.ch===RAD.ch&&p.id!==RAD.id}), ps=$('#radPeers'); ps.textContent='';
+  peers.forEach(function(p){
+    var c=RAD.pc[p.id], st=c&&c.connectionState==='connected', d=el('span','rpeer'); var dot=el('span','rdot'+(st?' on':'')); dot.id='rd-'+p.id; d.appendChild(dot); d.appendChild(el('span',null,(p.name||'Person')+(st?'':' · verbindet …'))); ps.appendChild(d);
+  });
+  var connected=peers.filter(function(p){var c=RAD.pc[p.id];return c&&c.connectionState==='connected'}).length;
+  var stx=!peers.length?'Du bist im Kanal. Warte, bis eine weitere Person beitritt …':(connected?'Verbunden mit '+connected+(connected===1?' Person. Du kannst sprechen.':' Personen. Du kannst sprechen.'):'Verbindung wird aufgebaut … das dauert einige Sekunden.');
+  $('#radStatus').textContent=stx; $('#pttBtn').disabled=!connected&&!RAD.talk;
+}
+function radBeep(f){try{var A=window.AudioContext||window.webkitAudioContext;if(!A)return;if(!RAD.ac)RAD.ac=new A();if(RAD.ac.state==='suspended')RAD.ac.resume();var o=RAD.ac.createOscillator(),g=RAD.ac.createGain();g.gain.value=.08;o.frequency.value=f;o.connect(g);g.connect(RAD.ac.destination);o.start();o.stop(RAD.ac.currentTime+.09)}catch(e){}}
+function radTalk(on){
+  if(!RAD.stream||RAD.ch<0)return; var open=$('#radOpen').checked; on=!!on||open; if(on===RAD.talk)return;
+  if(on&&$('#pttBtn').disabled)return;
+  RAD.talk=on; RAD.stream.getAudioTracks().forEach(function(t){t.enabled=on});
+  var b=$('#pttBtn'); b.setAttribute('aria-pressed',on); b.textContent=on?'Du sendest …':'Zum Sprechen halten'; radBeep(on?880:520);
+}
+function radClose(id){var c=RAD.pc[id];if(c){try{c.ontrack=null;c.onconnectionstatechange=null;c.close()}catch(e){}delete RAD.pc[id]}var a=RAD.aud[id];if(a){try{a.srcObject=null;a.remove()}catch(e){}delete RAD.aud[id]}delete RAD.lvl[id]}
+function radGather(pc){return new Promise(function(res){if(pc.iceGatheringState==='complete'){res();return}var t=setTimeout(res,4500);pc.addEventListener('icegatheringstatechange',function(){if(pc.iceGatheringState==='complete'){clearTimeout(t);res()}})})}
+function radNew(peer){
+  var pc=new RTCPeerConnection(RICE); RAD.pc[peer]=pc;
+  RAD.stream.getTracks().forEach(function(t){pc.addTrack(t,RAD.stream)});
+  pc.ontrack=function(e){
+    var a=RAD.aud[peer]; if(!a){a=document.createElement('audio');a.autoplay=true;a.setAttribute('playsinline','');$('#radioAudio').appendChild(a);RAD.aud[peer]=a}
+    a.srcObject=e.streams[0]; var pl=a.play(); if(pl&&pl.catch)pl.catch(function(){});
+    try{var A=window.AudioContext||window.webkitAudioContext;if(!RAD.ac)RAD.ac=new A();var an=RAD.ac.createAnalyser();an.fftSize=256;RAD.ac.createMediaStreamSource(e.streams[0]).connect(an);RAD.lvl[peer]=an}catch(er){}
+  };
+  pc.onconnectionstatechange=function(){
+    if(pc.connectionState==='failed'||pc.connectionState==='closed'){if(RAD.pc[peer]===pc){radClose(peer);delete RAD.handled[peer]}}
+    radUi();
+  };
+  return pc;
+}
+function radSigWrite(to,type,sdp,ts){return CL.db.doc('radiosig/'+RAD.id+'_'+to).set({from:RAD.id,to:to,type:type,sdp:sdp,ts:ts,t:Date.now()})}
+function radOffer(peer){
+  if(RAD.pc[peer])return; var pc=radNew(peer);
+  pc.createOffer().then(function(o){return pc.setLocalDescription(o)}).then(function(){return radGather(pc)}).then(function(){
+    if(RAD.pc[peer]!==pc)return; return radSigWrite(peer,'offer',pc.localDescription.sdp,Date.now())
+  }).catch(function(e){radClose(peer);$('#radErr').textContent='Verbindung fehlgeschlagen ['+((e&&e.message)||'Fehler')+'].'});
+}
+function radHandle(d){
+  var x=d.data()||{}; if(x.to!==RAD.id||!x.from||!x.sdp)return; var from=x.from, key=from+':'+x.type+':'+x.ts; if(RAD.handled[key])return;
+  if(x.type==='offer'){
+    RAD.handled[key]=1; radClose(from); var pc=radNew(from);
+    pc.setRemoteDescription({type:'offer',sdp:x.sdp}).then(function(){return pc.createAnswer()}).then(function(a){return pc.setLocalDescription(a)}).then(function(){return radGather(pc)}).then(function(){
+      if(RAD.pc[from]!==pc)return; return radSigWrite(from,'answer',pc.localDescription.sdp,x.ts)
+    }).catch(function(e){radClose(from);$('#radErr').textContent='Verbindung fehlgeschlagen ['+((e&&e.message)||'Fehler')+'].'});
+  }else if(x.type==='answer'){
+    var c=RAD.pc[from]; if(c&&c.signalingState==='have-local-offer'){RAD.handled[key]=1;c.setRemoteDescription({type:'answer',sdp:x.sdp}).catch(function(e){radClose(from)})}
+  }
+}
+function radTick(){
+  if(!CL.me||!CL.on)return;
+  var inView=(typeof view!=='undefined'&&view==='radio');
+  if(RAD.ch<0&&!inView){clearInterval(RAD.timer);RAD.timer=0;return}
+  RAD.n=(RAD.n||0)+1; if(RAD.n%3===0)radLoadNames();
+  if(!RAD.busy){
+    RAD.busy=true;
+    CL.db.collection('radiopres').get().then(function(snap){
+      RAD.pres=snap.docs.map(function(d){var x=d.data()||{};return {id:d.id,ch:x.ch,name:x.name,t:x.t}});
+      var al=radAlive(), now=Date.now();
+      RAD.pres.forEach(function(p){var sn=RAD.seen[p.id];if(sn&&now-sn.at>90000&&p.id!==RAD.id)CL.db.doc('radiopres/'+p.id).delete().catch(function(){})});
+      if(RAD.ch>=0){
+        var peers=al.filter(function(p){return p.ch===RAD.ch&&p.id!==RAD.id});
+        Object.keys(RAD.pc).forEach(function(id){if(!peers.some(function(p){return p.id===id})){radClose(id)}});
+        peers.forEach(function(p){if(!RAD.pc[p.id]&&RAD.id<p.id)radOffer(p.id)});
+      }
+      radRenderGrid(); radUi();
+    }).catch(function(){}).then(function(){RAD.busy=false});
+  }
+  if(RAD.ch>=0){
+    if(!RAD.sigBusy){RAD.sigBusy=true;
+      CL.db.collection('radiosig').get().then(function(snap){snap.docs.forEach(function(d){var x=d.data()||{};if(x.to===RAD.id)radHandle(d);else if(x.t&&Date.now()-x.t>180000&&x.from!==RAD.id)CL.db.doc('radiosig/'+d.id).delete().catch(function(){})})}).catch(function(){}).then(function(){RAD.sigBusy=false});
+    }
+    if(RAD.tick%3===0)CL.db.doc('radiopres/'+RAD.id).set({ch:RAD.ch,name:CL.me.name,t:Date.now()}).catch(function(){});
+    RAD.tick=(RAD.tick||0)+1;
+    Object.keys(RAD.lvl).forEach(function(id){var an=RAD.lvl[id],b=new Uint8Array(an.fftSize);an.getByteTimeDomainData(b);var m=0;for(var i=0;i<b.length;i++){m=Math.max(m,Math.abs(b[i]-128))}var d=document.getElementById('rd-'+id);if(d)d.className='rdot on'+(m>6?' talk':'')});
+  }
+}
+function radStart(){if(!RAD.timer){RAD.tick=0;RAD.timer=setInterval(radTick,1500);radTick()}}
+function radJoin(i){
+  var m=radioMsg(); if(m){$('#radErr').textContent=m;$('#radActive').hidden=false;return}
+  var here=radAlive().filter(function(p){return p.ch===i&&p.id!==RAD.id});
+  if(here.length>=4){$('#radNote').textContent='Dieser Kanal ist voll (4 Personen).';return}
+  radLeave(true); $('#radErr').textContent='';
+  navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}).then(function(st){
+    RAD.stream=st; st.getAudioTracks().forEach(function(t){t.enabled=false});
+    RAD.id=Math.random().toString(36).slice(2,10); RAD.ch=i; RAD.talk=false; RAD.tick=0;
+    CL.db.doc('radiopres/'+RAD.id).set({ch:i,name:CL.me.name,t:Date.now()}).catch(function(){});
+    $('#pttBtn').setAttribute('aria-pressed','false'); $('#pttBtn').textContent='Zum Sprechen halten';
+    radStart(); radRenderGrid(); radUi();
+  }).catch(function(e){
+    $('#radActive').hidden=false; $('#radErr').textContent=(e&&(e.name==='NotAllowedError'||e.name==='SecurityError'))?'Das Mikrofon ist nicht erlaubt. Erlaube es in der Adressleiste und tritt noch einmal bei.':(e&&e.name==='NotFoundError'?'Kein Mikrofon gefunden.':'Mikrofon nicht nutzbar ['+((e&&e.name)||'Fehler')+'].');
+  });
+}
+function radLeave(quiet){
+  if(RAD.ch>=0&&CL.on&&CL.db){
+    CL.db.doc('radiopres/'+RAD.id).delete().catch(function(){});
+    Object.keys(RAD.pc).forEach(function(id){CL.db.doc('radiosig/'+RAD.id+'_'+id).delete().catch(function(){})});
+  }
+  Object.keys(RAD.pc).forEach(radClose);
+  if(RAD.stream){RAD.stream.getTracks().forEach(function(t){t.stop()});RAD.stream=null}
+  RAD.ch=-1; RAD.talk=false; RAD.handled={};
+  if(!quiet){radRenderGrid();radUi()}
+}
+function radOpenView(){
+  var m=radioMsg(); $('#radNote').textContent=m||'Wähle einen Kanal und warte, bis eine weitere Person beitritt. Gesprochen wird per Sprechtaste.';
+  if(!CL.on){RAD.names=RAD.names||RDEF.slice();radRenderGrid();return}
+  radLoadNames().then(function(){radStart()}); radTick();
+}
+$('#radLeave').addEventListener('click',function(){radLeave(false)});
+$('#radOpen').addEventListener('change',function(){if(this.checked){radTalk(true)}else{radTalk(false)}});
+(function(){
+  var b=$('#pttBtn');
+  b.addEventListener('pointerdown',function(e){e.preventDefault();try{b.setPointerCapture(e.pointerId)}catch(er){}radTalk(true)});
+  ['pointerup','pointercancel','lostpointercapture'].forEach(function(n){b.addEventListener(n,function(){if(!$('#radOpen').checked)radTalk(false)})});
+  b.addEventListener('contextmenu',function(e){e.preventDefault()});
+  document.addEventListener('keydown',function(e){if(e.code!=='Space'||e.repeat||RAD.ch<0||view!=='radio')return;var t=e.target&&e.target.tagName;if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||t==='BUTTON')return;e.preventDefault();radTalk(true)});
+  document.addEventListener('keyup',function(e){if(e.code==='Space'&&RAD.ch>=0&&!$('#radOpen').checked)radTalk(false)});
+})();
+window.addEventListener('pagehide',function(){radLeave(true)});
 
 /* ---------- Einschlag-Modus (rein visueller Effekt, keine echte Wirkung) ---------- */
 var FX={on:false,fx:[],scars:[],sound:false,raf:0,project:null,cv:null,ctx:null,w:0,h:0,dpr:1,ac:null,count:0};
