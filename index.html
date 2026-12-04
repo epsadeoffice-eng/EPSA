@@ -333,6 +333,25 @@ body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:80;box
 #modNav .tab:hover{border-color:var(--accent)}
 #modNav .tab[aria-selected="true"]{border-color:var(--accent);background:var(--accent-bg)}
 /* EPSA INTELLIGENCE */
+.top{padding-right:64px}
+.aiorb{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);right:max(10px,env(safe-area-inset-right,0px));z-index:70;width:48px;height:48px;border-radius:50%;border:1px solid var(--line);background:var(--panel);padding:0;cursor:pointer;display:grid;place-items:center}
+.aiorb .aicore{width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff 0,var(--accent2) 28%,var(--accent) 62%,#0a2233 100%);opacity:.45;filter:saturate(.5);transition:opacity .2s,filter .2s}
+.aiorb:focus-visible{outline:2px solid var(--accent2);outline-offset:3px}
+.aiorb.listen .aicore,.aiorb.think .aicore,.aiorb.speak .aicore{opacity:1;filter:none}
+.aiorb.listen{box-shadow:0 0 0 0 var(--accent);animation:aiPulse 1.8s ease-out infinite}
+.aiorb.think .aicore{animation:aiSpin 1s linear infinite;background:conic-gradient(from 0deg,var(--accent),#fff,var(--accent2),var(--accent))}
+.aiorb.speak .aicore{animation:aiTalk .55s ease-in-out infinite alternate}
+@keyframes aiPulse{0%{box-shadow:0 0 0 0 rgba(56,189,248,.55)}100%{box-shadow:0 0 0 16px rgba(56,189,248,0)}}
+@keyframes aiSpin{to{transform:rotate(360deg)}}
+@keyframes aiTalk{from{transform:scale(.8)}to{transform:scale(1.18)}}
+@media(prefers-reduced-motion:reduce){.aiorb,.aiorb .aicore{animation:none!important}}
+.aipanel{position:fixed;top:calc(env(safe-area-inset-top,0px) + 62px);right:max(10px,env(safe-area-inset-right,0px));z-index:70;width:min(340px,calc(100vw - 20px));background:var(--panel);border:1px solid var(--line);padding:12px;display:grid;gap:8px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.aipanel[hidden]{display:none}
+.aihd{display:flex;justify-content:space-between;align-items:center;font:600 11px/1 var(--font-m);letter-spacing:.14em;text-transform:uppercase;color:var(--accent2)}
+.aiyou{font-size:12px;color:var(--dim);overflow-wrap:anywhere}
+.aiout{font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto}
+.aipanel,.aipanel *{box-sizing:border-box}.aipanel>*{min-width:0}
+.aiform{display:flex;gap:6px}.aiform input{flex:1 1 0;width:0;min-width:0}
 .acc{border:1px solid var(--line);background:var(--panel);margin-bottom:8px}
 #view-recherche .acch{display:none}
 #view-recherche .acc{border:0;background:none;margin:0}
@@ -413,6 +432,12 @@ canvas.ela{max-width:100%;border:1px solid var(--line)}
     </div>
   </header>
 
+  <button id="aiOrb" class="aiorb off" type="button" aria-pressed="false" aria-label="KI-Assistentin ein oder aus" title="KI-Assistentin: antippen zum Ein- und Ausschalten"><span class="aicore"></span></button>
+  <div id="aiPanel" class="aipanel" hidden role="dialog" aria-label="EPSA KI">
+    <div class="aihd"><span id="aiState">KI aus</span><button id="aiClose" type="button" class="btn sm ghost" aria-label="KI ausschalten">Aus</button></div>
+    <div id="aiYou" class="aiyou"></div><div id="aiOut" class="aiout" aria-live="polite"></div>
+    <form id="aiForm" class="aiform"><button id="aiMic" type="button" class="btn sm" title="Zuhören">Mikro</button><input id="aiIn" type="text" autocomplete="off" placeholder="oder tippen ..." aria-label="Frage an die KI"><button class="btn primary sm" type="submit">Senden</button></form>
+  </div>
   <div id="toast" role="status" aria-live="polite" hidden></div>
   <div class="cbanner" id="cbanner" role="alert" hidden></div>
   <main>
@@ -5138,6 +5163,103 @@ function osHistoryRender(rows,body){
 }
 
 /* ===== RS_END ===== */
+/* ---- EPSA KI-Orb: Sprache rein, Sprache raus ---- */
+var AI={on:false,state:'off',rec:null,busy:false,unavail:false,hist:[],voice:null,gen:0};
+var AI_SYS='Du bist EPSA, die Sprachassistentin im EPSA Kontrollzentrum. Antworte auf Deutsch, knapp (maximal drei Sätze), sachlich und ohne Markdown. Erfinde nichts. Wenn du etwas nicht sicher weißt, sage das. Hilf nur bei rechtmäßiger Recherche in öffentlichen Quellen.';
+function aiSet(s){AI.state=s;var o=$('#aiOrb');o.className='aiorb '+s;o.setAttribute('aria-pressed',AI.on?'true':'false');$('#aiState').textContent={off:'KI aus',listen:'Ich höre zu',think:'Ich denke nach',speak:'Ich spreche'}[s]||''}
+function aiSay(t,keepOpen){var b=$('#aiOut');b.textContent=t;$('#aiPanel').hidden=false}
+function aiPickVoice(){if(!window.speechSynthesis)return;var v=speechSynthesis.getVoices()||[];AI.voice=v.filter(function(x){return /^de/i.test(x.lang)&&/female|anna|katja|marlene|vicki|google deutsch|petra|hedda/i.test(x.name)})[0]||v.filter(function(x){return /^de/i.test(x.lang)})[0]||null}
+if(window.speechSynthesis){aiPickVoice();speechSynthesis.onvoiceschanged=aiPickVoice}
+function aiSpeak(t){
+  return new Promise(function(res){
+    if(!window.speechSynthesis||!AI.on){res();return}
+    try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(t);u.lang='de-DE';if(AI.voice)u.voice=AI.voice;u.rate=1.02;
+      var done=false,fin=function(){if(done)return;done=true;res()};u.onend=fin;u.onerror=fin;
+      setTimeout(fin,Math.max(4000,t.length*110));aiSet('speak');speechSynthesis.speak(u)}catch(e){res()}
+  });
+}
+function aiStopRec(){if(AI.rec){try{AI.rec.onend=null;AI.rec.onresult=null;AI.rec.onerror=null;AI.rec.abort()}catch(e){}AI.rec=null}}
+function aiListen(){
+  if(!AI.on||AI.busy)return;
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){aiSet('listen');$('#aiIn').placeholder='Kein Zuhören in diesem Browser. Bitte tippen ...';if(!$('#aiOut').textContent||$('#aiOut').textContent==='…')aiSay('Dein Browser kann nicht zuhören (Chrome oder Edge nutzen). Du kannst tippen.');$('#aiIn').focus();return}
+  aiStopRec();var r=new SR();r.lang='de-DE';r.continuous=false;r.interimResults=true;AI.rec=r;var got=false;
+  r.onresult=function(e){var t='',fin=false;for(var i=e.resultIndex;i<e.results.length;i++){t+=e.results[i][0].transcript;if(e.results[i].isFinal)fin=true}
+    $('#aiYou').textContent='Du: '+t;$('#aiPanel').hidden=false;if(fin){got=true;aiStopRec();aiAsk(t)}};
+  r.onerror=function(e){if(e.error==='not-allowed'||e.error==='service-not-allowed'){aiOff();toast('Mikrofon nicht erlaubt. Erlaube es in der Adressleiste. Du kannst auch tippen.');aiOn(true)}else if(e.error==='audio-capture'){aiSay('Kein Mikrofon gefunden. Du kannst tippen.')}};
+  r.onend=function(){if(AI.on&&!AI.busy&&!got&&AI.rec===r){setTimeout(function(){if(AI.on&&!AI.busy)aiListen()},350)}};
+  try{r.start();aiSet('listen')}catch(e){}
+}
+function aiOff(){AI.on=false;AI.busy=false;AI.gen++;aiStopRec();try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}aiSet('off');$('#aiPanel').hidden=true}
+function aiOn(textOnly){
+  AI.on=true;aiSet('listen');$('#aiPanel').hidden=false;$('#aiYou').textContent='';
+  if(textOnly){aiSay('Mikrofon aus. Tippe deine Frage.');return}
+  AI.busy=true;var g=++AI.gen;var hi='EPSA Intelligence ist bereit. Was soll ich für dich tun?';aiSay(hi);
+  aiSpeak(hi).then(function(){if(g!==AI.gen)return;AI.busy=false;aiListen()});
+}
+function aiToggle(){AI.on?aiOff():aiOn()}
+/* lokale Antworten, ohne KI */
+function aiWiki(q){
+  var base='https://de.wikipedia.org/w/api.php?format=json&origin=*&';
+  return fetch(base+'action=query&list=search&srlimit=1&srsearch='+encodeURIComponent(q)).then(function(r){return r.json()}).then(function(j){
+    var h=j&&j.query&&j.query.search&&j.query.search[0];if(!h)return null;
+    return fetch('https://de.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(h.title.replace(/ /g,'_'))).then(function(r){return r.json()}).then(function(s){
+      if(!s||!s.extract)return null;var sent=s.extract.match(/[^.!?]+[.!?]+(\s|$)/g)||[s.extract];return {title:s.title,text:sent.slice(0,2).join('').trim(),url:(s.content_urls&&s.content_urls.desktop&&s.content_urls.desktop.page)||''}})});
+}
+function aiLocal(raw){
+  var t=raw.toLowerCase().replace(/[.,!?]/g,'').trim(),m;
+  if(!t)return Promise.resolve(null);
+  if(/^(stopp|stop|halt|ruhe|sei still)$/.test(t)){return Promise.resolve({say:'In Ordnung.',off:false,quiet:true})}
+  if(/^(danke|dankeschön|danke dir)$/.test(t))return Promise.resolve({say:'Gern.'});
+  if(/^(hallo|hi|hey|guten (morgen|tag|abend))/.test(t))return Promise.resolve({say:'Hallo. Sage zum Beispiel: Recherchiere Klimawandel, oder: Was ist Wikileaks.'});
+  if(/(wie spät|uhrzeit)/.test(t)){var d=new Date();return Promise.resolve({say:'Es ist '+d.getHours()+' Uhr '+(d.getMinutes()<10?'0':'')+d.getMinutes()+'.'})}
+  if(/(welcher tag|welches datum|datum heute|den wievielten)/.test(t))return Promise.resolve({say:'Heute ist '+new Date().toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'.'});
+  if(/^(hilfe|was kannst du)/.test(t))return Promise.resolve({say:'Ich kann recherchieren, zum Beispiel: Recherchiere Berlin. Ich suche überall mit: Durchsuche alles nach Berlin. Ich beantworte Fragen aus Wikipedia, öffne Bereiche wie Zeige Missionen, und lese Ergebnisse vor.'});
+  if(m=t.match(/^(?:durchsuche\s+alles|suche\s+überall|alle\s+suchen)\s*(?:nach|zu|für)?\s*(.+)/)){
+    return Promise.resolve({say:'Ich durchsuche alle Bereiche nach '+m[1]+'. Die Ergebnisse stehen in Intelligence.',act:function(){showView('recherche');accSet('deep',true);$('#drQ').value=m[1];ALL_BUSY=false;allRun()}})}
+  if(m=t.match(/^(?:recherchiere|recherche|untersuche|analysiere|deep research)\s*(?:zu|über|nach|für)?\s*(.+)/)){
+    var q=m[1];return Promise.resolve({say:'Ich recherchiere '+q+'.',act:function(){showView('recherche');accSet('deep',true);$('#drQ').value=q;return drRun(q)},after:function(){var s=RS&&RS.summary?String(RS.summary):'';if(!s)return 'Die Recherche ist fertig. Details stehen in Intelligence.';var sent=s.match(/[^.!?]+[.!?]+(\s|$)/g)||[s];return 'Fertig. '+sent.slice(0,2).join('').trim()}})}
+  if(/^(zeige|zeig|öffne|oeffne|gehe zu|wechsle zu|alarm|tarn|ausweis|neue|abmelden|karte|akte|suche akte)/.test(t)){
+    if(/intelligence|recherche/.test(t))return Promise.resolve({say:'Ich öffne Intelligence.',act:function(){showView('recherche')}});
+    return Promise.resolve({say:'In Ordnung.',act:function(){voiceCmd(raw)}})}
+  if(m=t.match(/^(?:was|wer)\s+(?:ist|war|sind|waren)\s+(?:ein|eine|der|die|das)?\s*(.+)/)||t.match(/^(?:erkläre|erklär mir|sag mir etwas über|erzähl mir etwas über|wer ist)\s+(.+)/)){
+    return aiWiki(m[1]).then(function(r){return r?{say:r.text,src:r.url,note:'Quelle: Wikipedia'}:null})}
+  return Promise.resolve(null);
+}
+/* optionale KI: window.EPSA_AI.chat oder dein Cloudflare Worker unter API_BASE/ai */
+function aiRemote(msgs){
+  if(window.EPSA_AI&&typeof EPSA_AI.chat==='function')return Promise.resolve(EPSA_AI.chat(msgs,AI_SYS)).then(function(t){return t?String(t):null});
+  if(AI.unavail||typeof API_BASE!=='string'||!API_BASE)return Promise.resolve(null);
+  var ctl=window.AbortController?new AbortController():null,to=setTimeout(function(){ctl&&ctl.abort()},20000);
+  return fetch(API_BASE.replace(/\/$/,'')+'/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({system:AI_SYS,messages:msgs}),signal:ctl?ctl.signal:undefined}).then(function(r){clearTimeout(to);if(!r.ok){AI.unavail=true;return null}return r.json()}).then(function(j){return j&&typeof j.text==='string'&&j.text?j.text:null}).catch(function(){clearTimeout(to);AI.unavail=true;return null});
+}
+function aiAsk(text){
+  text=String(text||'').trim();if(!text||!AI.on)return;AI.busy=true;var g=++AI.gen;aiStopRec();aiSet('think');$('#aiYou').textContent='Du: '+text;aiSay('…');
+  aiLocal(text).then(function(r){
+    if(g!==AI.gen)return null;
+    if(r)return r;
+    AI.hist.push({role:'user',content:text});AI.hist=AI.hist.slice(-8);
+    return aiRemote(AI.hist).then(function(t){
+      if(t){AI.hist.push({role:'assistant',content:t});return {say:t,note:'Antwort der KI'}}
+      return {say:'Das kann ich ohne KI nicht beantworten. Probiere: Recherchiere, Was ist, oder Durchsuche alles nach. Eine KI lässt sich über den Worker anschließen.'}})
+  }).then(function(r){
+    if(!r||g!==AI.gen)return;
+    var p=null;if(r.act){try{p=r.act()}catch(e){}}
+    aiSay(r.say+(r.note?'\n('+r.note+')':''));
+    var speakNow=r.quiet?Promise.resolve():aiSpeak(r.say);
+    return speakNow.then(function(){
+      if(g!==AI.gen)return;
+      if(r.after){aiSet('think');return Promise.resolve(p).catch(function(){}).then(function(){return new Promise(function(ok){setTimeout(ok,600)})}).then(function(){var s=r.after();aiSay(s);return aiSpeak(s)})}
+    });
+  }).catch(function(){if(g===AI.gen)aiSay('Da ist etwas schiefgegangen.')}).then(function(){
+    if(g!==AI.gen)return;AI.busy=false;if(AI.on){aiSet('listen');aiListen()}
+  });
+}
+$('#aiOrb').addEventListener('click',aiToggle);
+$('#aiClose').addEventListener('click',aiOff);
+$('#aiForm').addEventListener('submit',function(e){e.preventDefault();var v=$('#aiIn').value.trim();if(!v)return;$('#aiIn').value='';if(!AI.on){AI.on=true}try{window.speechSynthesis&&speechSynthesis.cancel()}catch(x){}aiStopRec();AI.busy=false;aiAsk(v)});
+$('#aiMic').addEventListener('click',function(){try{window.speechSynthesis&&speechSynthesis.cancel()}catch(x){}AI.gen++;AI.busy=false;if(!AI.on)AI.on=true;aiListen()});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&AI.on)aiOff()});
 })();
 </script>
 
